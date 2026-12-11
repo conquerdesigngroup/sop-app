@@ -328,7 +328,12 @@ Deno.serve(async (req: Request) => {
           return json(403, { error: "Only a super admin may reset a super admin's password" });
         }
 
-        const { error: pwErr } = await admin.auth.admin.updateUserById(userId, { password });
+        // email_confirm too: an unconfirmed address cannot sign in with a
+        // password, so a reset alone would not let them in.
+        const { error: pwErr } = await admin.auth.admin.updateUserById(userId, {
+          password,
+          email_confirm: true,
+        });
         if (pwErr) {
           await logActivity(
             'user_password_changed',

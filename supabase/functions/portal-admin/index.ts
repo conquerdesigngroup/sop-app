@@ -50,7 +50,10 @@ const json = (status: number, body: unknown) =>
     headers: { ...cors, 'Content-Type': 'application/json' },
   });
 
-const MIN_PASSWORD = 10;
+// Six, the same as CLIENT_MIN_PASSWORD in src/lib/clientAuth.ts and the
+// self-serve signup. This was 10 while the Client Accounts page enforced 6, so
+// a 6-9 character password passed the form and was then refused here.
+const MIN_PASSWORD = 6;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // Effectively permanent; GoTrue has no unbounded ban, so a century stands in.
 const BAN_FOREVER = '876000h';
@@ -68,6 +71,7 @@ interface Body {
     | 'client_access_events'
     | 'client_set_email'
     | 'client_set_password'
+    | 'client_create'
     | 'client_set_active'
     | 'client_unlink';
   rows?: unknown[];
@@ -84,6 +88,8 @@ interface Body {
   newEmail?: string;
   password?: string;
   isActive?: boolean;
+  firstName?: string;
+  lastName?: string;
 }
 
 Deno.serve(async (req: Request) => {
@@ -643,6 +649,132 @@ Deno.serve(async (req: Request) => {
         return json(200, { success: true, rosterRowsClaimed: claimed?.length ?? 0 });
       }
 
+      // ----------------------------------------------------- client_create
+      //
+      // A super admin makes a family login and hands over the password, and the
+      // family signs in straight away: no code, no confirmation email. It exists
+      // for the families the self-serve path cannot reach — an inbox that never
+      // gets the code, a parent at the front desk without their phone.
+      //
+      // SUPER ADMIN ONLY. Self-signup is gated on the roster so a stranger cannot
+      // make an account; this is the one path that skips that gate, so it is held
+      // to the tier that already decides who sees what in the portal.
+      //
+      // The account is built exactly the way portal-signup builds one (read its
+      // notes): createUser with app_metadata.account_type, then the profile row
+      // REBUILT as a client — GoTrue applies app_metadata after the insert that
+      // fires handle_new_user(), and prevent_privilege_escalation() will not let
+      // the role be updated afterwards. Then roster rows are claimed and the
+      // household linked, in that order, because link_household_member_for()
+      // finds a dancer login through its claimed roster row.
+      //
+      // Not being on the roster is allowed — the super admin is vouching — but
+      // said plainly in the answer, because such a login sees an empty portal
+      // until the roster import brings their family in.
+      case 'client_create': {
+        if (callerProfile.role !== 'super_admin') {
+          await log('portal_admin_denied', 'user', callerId, null,
+            { attemptedAction: 'client_create', reason: 'not_super_admin' }, 'failure');
+          return json(403, { error: 'Only a super admin can create a family login' });
+        }
+
+        const email = (body.newEmail ?? '').trim().toLowerCase();
+        const firstName = (body.firstName ?? '').trim().slice(0, 80);
+        const lastName = (body.lastName ?? '').trim().slice(0, 80);
+        const password = body.password ?? '';
+        if (!EMAIL_RE.test(email) || email.length > 254) {
+          return json(400, { error: 'A valid email address is required' });
+        }
+        if (password.length < MIN_PASSWORD) {
+          return json(400, { error: `Password must be at least ${MIN_PASSWORD} characters` });
+        }
+        const name = `${firstName} ${lastName}`.trim() || email;
+
+        // Any profile on this address — staff included — means there is
+        // already a login, and the right tool is Set password, not a second one.
+        const { data: existing } = await admin
+          .from('profiles')
+          .select('id, role')
+          .ilike('email', escapeLike(email))
+          .limit(1);
+        if (existing && existing.length > 0) {
+          await log('client_created_by_admin', 'user', existing[0].id, name,
+            { email, reason: 'already_registered' }, 'failure');
+          return json(409, {
+            error: existing[0].role === 'client'
+              ? 'A family login already exists on that email — use Set password on it instead'
+              : 'A staff account already uses that email',
+          });
+        }
+
+        const { data: created, error: createErr } = await admin.auth.admin.createUser({
+          email,
+          password,
+          // The super admin is vouching for the address; the whole point is
+          // that nobody has to receive an email first.
+          email_confirm: true,
+          app_metadata: { account_type: 'client' },
+          user_metadata: { first_name: firstName, last_name: lastName },
+        });
+        if (createErr || !created?.user) {
+          const msg = createErr?.message ?? 'Could not create the account';
+          const dup = /already|registered|exists/i.test(msg);
+          await log('client_created_by_admin', 'user', null, name,
+            { email, reason: dup ? 'already_registered' : msg }, 'failure');
+          return json(dup ? 409 : 400, {
+            error: dup ? 'An account already exists on that email' : msg,
+          });
+        }
+        const userId = created.user.id;
+
+        await admin.from('profiles').delete().eq('id', userId);
+        const { data: prof, error: profErr } = await admin
+          .from('profiles')
+          .insert({
+            id: userId,
+            email,
+            first_name: firstName,
+            last_name: lastName,
+            role: 'client',
+            department: 'Client',
+            is_active: true,
+          })
+          .select('id');
+        if (profErr || !prof || prof.length === 0) {
+          await admin.auth.admin.deleteUser(userId);
+          await log('client_created_by_admin', 'user', userId, name,
+            { email, reason: profErr?.message ?? 'profile_rebuild_failed', rolledBack: true }, 'failure');
+          return json(500, {
+            error: 'The login was created but its profile could not be set, so it has been removed. Please try again.',
+          });
+        }
+
+        const { data: claimed, error: claimErr } = await admin
+          .from('portal_roster')
+          .update({ claimed_by: userId, claimed_at: new Date().toISOString() })
+          .is('claimed_by', null)
+          .eq('status', 'active')
+          .ilike('email', escapeLike(email))
+          .select('id');
+        if (claimErr) console.error('portal-admin client_create claim failed:', claimErr.message);
+
+        const { data: household, error: linkErr } = await admin.rpc(
+          'link_household_member_for',
+          { p_profile_id: userId },
+        );
+        if (linkErr) console.error('portal-admin client_create link failed:', linkErr.message);
+
+        const rosterRowsClaimed = claimed?.length ?? 0;
+        const linked = !!household;
+        await log('client_created_by_admin', 'user', userId, name, {
+          email,
+          roster_rows_claimed: rosterRowsClaimed,
+          household_linked: linked,
+          ...(linkErr ? { link_error: linkErr.message } : {}),
+        });
+        return json(200, { success: true, userId, rosterRowsClaimed, linked });
+      }
+
       // ------------------------------------------------ client_set_password
       case 'client_set_password': {
         if (!body.password || body.password.length < MIN_PASSWORD) {
@@ -651,8 +783,13 @@ Deno.serve(async (req: Request) => {
         const { resp, target } = await requireClientTarget(body.userId);
         if (resp) return resp;
 
+        // email_confirm: true as well. A family who registered but never got
+        // their six-digit code is unconfirmed, and GoTrue refuses a password
+        // sign-in for an unconfirmed address — so a password alone would not
+        // let them in. The admin setting it is vouching for the address.
         const { error: pwErr } = await admin.auth.admin.updateUserById(target!.id, {
           password: body.password,
+          email_confirm: true,
         });
         if (pwErr) return json(400, { error: pwErr.message });
 
