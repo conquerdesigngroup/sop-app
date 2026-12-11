@@ -56,6 +56,7 @@ const SENTENCES: Record<string, string> = {
   user_activated: 'reactivated the account {entity}',
   user_deactivated: 'disabled the account {entity}',
   client_signed_up: 'created their family account',
+  client_created_by_admin: 'created the family login {entity}',
   client_signup_rejected: 'had a sign-up attempt rejected',
   client_email_verified: 'verified their email address',
   client_otp_resent: 'was sent a new sign-up code',
