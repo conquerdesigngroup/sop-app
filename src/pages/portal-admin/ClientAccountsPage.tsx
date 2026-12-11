@@ -216,7 +216,8 @@ const ClientAccountsPage: React.FC = () => {
   // Super admins only (the function refuses anyone else). For the family the
   // self-serve sign-up cannot reach — the code never arrives, or they are
   // standing at the front desk — the super admin makes the login and tells
-  // them the password, and they sign in at once. Opened blank from the
+  // them the password, and they sign in at once. Roster emails only: the
+  // function refuses an address that is not on an active roster row. Opened blank from the
   // header, or from a "Not signed up" roster row with its address filled in.
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState({ email: '', firstName: '', lastName: '', password: '' });
@@ -433,18 +434,14 @@ const ClientAccountsPage: React.FC = () => {
     setCreateBusy(true);
     setCreateError('');
     try {
-      const data = await callPortalAdmin({
+      await callPortalAdmin({
         action: 'client_create',
         newEmail: email,
         firstName: createForm.firstName.trim(),
         lastName: createForm.lastName.trim(),
         password: createForm.password,
       });
-      success(
-        data.linked
-          ? `Login created for ${email}. They can sign in now with that password — tell them in person or by phone, never by email.`
-          : `Login created for ${email}, but no family on the roster uses that address yet, so their portal will be empty until a roster import brings them in.`,
-      );
+      success(`Login created for ${email}. They can sign in now with that password — tell them in person or by phone, never by email.`);
       setShowCreate(false);
       await fetchRows(0, false);
     } catch (e: any) {
@@ -1174,8 +1171,8 @@ const ClientAccountsPage: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <p style={{ ...theme.typography.bodySmall, fontFamily: theme.fonts.primary, color: theme.colors.txt.secondary, margin: 0, overflowWrap: 'anywhere' }}>
             They can sign in straight away with this email and password — no code,
-            no confirmation email. Use the address the studio has on the roster so
-            the login links to their family. Tell them the password in person or by
+            no confirmation email. The email must be one on the Enrollio roster;
+            any other address is refused. Tell them the password in person or by
             phone, never by email.
           </p>
           <Input

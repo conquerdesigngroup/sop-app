@@ -668,9 +668,10 @@ Deno.serve(async (req: Request) => {
       // household linked, in that order, because link_household_member_for()
       // finds a dancer login through its claimed roster row.
       //
-      // Not being on the roster is allowed — the super admin is vouching — but
-      // said plainly in the answer, because such a login sees an empty portal
-      // until the roster import brings their family in.
+      // ROSTER ONLY, the same gate as self-signup: the address must be on an
+      // active row of the roster imported from Enrollio. A super admin skips
+      // the emailed code, never the roster — so this cannot make a login for
+      // someone the studio has no record of.
       case 'client_create': {
         if (callerProfile.role !== 'super_admin') {
           await log('portal_admin_denied', 'user', callerId, null,
@@ -704,6 +705,21 @@ Deno.serve(async (req: Request) => {
             error: existing[0].role === 'client'
               ? 'A family login already exists on that email — use Set password on it instead'
               : 'A staff account already uses that email',
+          });
+        }
+
+        const { data: rosterRows, error: rosterErr } = await admin
+          .from('portal_roster')
+          .select('id')
+          .eq('status', 'active')
+          .ilike('email', escapeLike(email))
+          .limit(1);
+        if (rosterErr) return json(500, { error: `Could not check the roster: ${rosterErr.message}` });
+        if (!rosterRows || rosterRows.length === 0) {
+          await log('client_created_by_admin', 'user', null, name,
+            { email, reason: 'not_on_roster' }, 'failure');
+          return json(400, {
+            error: 'That email is not on the roster. Only families imported from Enrollio can be given a login — check the address, or import the roster first.',
           });
         }
 
