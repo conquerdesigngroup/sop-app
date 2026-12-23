@@ -26,10 +26,21 @@ import RefractedGlassField from './RefractedGlassField';
 const FIXED_HEIGHT =
   typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', '100lvh') ? '100lvh' : '100%';
 
-export const SceneCanvas: React.FC<{ scene: HomeSceneDef; contained?: boolean; still?: boolean }> = ({
+export const SceneCanvas: React.FC<{
+  scene: HomeSceneDef;
+  contained?: boolean;
+  still?: boolean;
+  /**
+   * The front door: the scene is the page, so it may put on a show
+   * (SceneMode.lively) and a tap on the bare background is passed to it
+   * (SceneFrame.poke). Never set behind a page of somebody's work.
+   */
+  lively?: boolean;
+}> = ({
   scene,
   contained = false,
   still = false,
+  lively = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { isDark } = useTheme();
@@ -82,7 +93,7 @@ export const SceneCanvas: React.FC<{ scene: HomeSceneDef; contained?: boolean; s
           else if (r.top > (h * 2) / 3 && r.top < h) floor = Math.max(floor, h - r.top);
         });
       }
-      frame = createSeeded(scene, seedRef.current, w, h, { dark: isDark, floor, ceiling });
+      frame = createSeeded(scene, seedRef.current, w, h, { dark: isDark, floor, ceiling, lively });
       return true;
     };
 
@@ -94,7 +105,10 @@ export const SceneCanvas: React.FC<{ scene: HomeSceneDef; contained?: boolean; s
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      if (last && now - last < frameMs) return;
+      // Three milliseconds of grace: a 60Hz screen delivers frames 16.6ms
+      // apart, give or take, and a 60fps scene that insists on a full 16.67
+      // would skip every frame that arrived a hair early and run at 30.
+      if (last && now - last < frameMs - 3) return;
       // Clamped so coming back to the tab resumes rather than jumps.
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / scene.fps;
       last = now;
@@ -142,14 +156,27 @@ export const SceneCanvas: React.FC<{ scene: HomeSceneDef; contained?: boolean; s
     document.addEventListener('visibilitychange', sync);
     motionQuery.addEventListener('change', sync);
 
+    // A tap on the bare background goes to the scene. The canvas itself takes
+    // no pointer events (it must never be in the way of the page), so listen
+    // on the window and leave alone anything that is a control, or inside one.
+    const onPoke = (e: PointerEvent) => {
+      if (!frame?.poke || still || motionQuery.matches || !e.isPrimary || e.button > 0) return;
+      const target = e.target as Element | null;
+      if (target?.closest?.('a, button, input, select, textarea, label, summary, [role="button"], [role="dialog"], [tabindex]')) return;
+      const box = canvas.getBoundingClientRect();
+      frame.poke(e.clientX - box.left, e.clientY - box.top);
+    };
+    if (lively && !contained) window.addEventListener('pointerdown', onPoke);
+
     return () => {
+      window.removeEventListener('pointerdown', onPoke);
       stop();
       observer.disconnect();
       io?.disconnect();
       document.removeEventListener('visibilitychange', sync);
       motionQuery.removeEventListener('change', sync);
     };
-  }, [scene, isDark, contained, still]);
+  }, [scene, isDark, contained, still, lively]);
 
   return (
     <canvas
@@ -205,5 +232,5 @@ export const PortalScene: React.FC = () => {
 export const ChooserScene: React.FC = () => {
   const { activeSceneId, setting } = useHomeScene('portal');
   const scene = setting?.showOnChooser && activeSceneId !== DEFAULT_SCENE_ID ? findScene(activeSceneId) : undefined;
-  return scene ? <SceneCanvas key={scene.id} scene={scene} /> : <RefractedGlassField />;
+  return scene ? <SceneCanvas key={scene.id} scene={scene} lively /> : <RefractedGlassField />;
 };

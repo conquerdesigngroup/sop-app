@@ -18,7 +18,7 @@ describe('effectiveSceneId', () => {
   });
 
   it('falls back to everyday for an id this build does not know', () => {
-    expect(effectiveSceneId({ scene: 'fireworks-2030', endsOn: null }, today)).toBe(DEFAULT_SCENE_ID);
+    expect(effectiveSceneId({ scene: 'laser-show-2030', endsOn: null }, today)).toBe(DEFAULT_SCENE_ID);
   });
 });
 
@@ -30,6 +30,6 @@ describe('HOME_SCENES', () => {
   });
 
   it('keeps the shipped ids stable (they are stored in the database)', () => {
-    expect(HOME_SCENES.map(s => s.id)).toEqual(['snow', 'village', 'lights', 'ornaments', 'aurora', 'frost', 'star', 'leaves', 'harvest', 'boughs', 'moon', 'champagne', 'hearts', 'stage']);
+    expect(HOME_SCENES.map(s => s.id)).toEqual(['snow', 'village', 'lights', 'ornaments', 'aurora', 'frost', 'star', 'leaves', 'harvest', 'boughs', 'moon', 'fireworks', 'champagne', 'hearts', 'stage']);
   });
 });

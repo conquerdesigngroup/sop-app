@@ -71,7 +71,8 @@ const HolidayGarland: React.FC = () => {
 export const Ornament: React.FC<{ item: GarlandItem; x: number; delay?: number }> = ({ item, x, delay = 0 }) => (
   <g transform={`translate(${x} 0)`}>
     <g
-      className={item.shape === 'bulb' ? 'holiday-bulb' : 'holiday-sway'}
+      // Lights and sparkles twinkle; everything that has weight sways.
+      className={item.shape === 'bulb' || item.shape === 'sparkle' ? 'holiday-bulb' : 'holiday-sway'}
       style={{ animationDelay: `${delay}s` }}
     >
       {SHAPES[item.shape](item.color)}
@@ -188,6 +189,27 @@ const SHAPES: Record<GarlandShape, (c: string) => React.ReactNode> = {
         <path d="M0 8.4 L5.4 17.6 H-5.4 Z" />
         <path d="M0 20.6 L-5.4 11.4 H5.4 Z" />
       </g>
+    </>
+  ),
+  // A foil starburst, the paper kind hung at a party: eight rays, every
+  // other one short, with a bead on the end of the long ones.
+  burst: c => (
+    <>
+      <line x1={0} y1={5} x2={0} y2={8.6} stroke={CAP} strokeWidth={0.7} />
+      <g stroke={c} strokeLinecap="round" fill="none">
+        <path d="M0 9 V12.2 M0 16.8 V20 M-5.5 14.5 H-2.3 M2.3 14.5 H5.5" strokeWidth={1.3} />
+        <path d="M-3.4 11.1 L-1.7 12.8 M3.4 11.1 L1.7 12.8 M-3.4 17.9 L-1.7 16.2 M3.4 17.9 L1.7 16.2" strokeWidth={1} />
+      </g>
+      <circle cx={0} cy={14.5} r={1.1} fill={c} />
+      <circle cx={0} cy={14.5} r={0.45} fill="#FFFFFF" opacity={0.85} />
+    </>
+  ),
+  // A four-point glint, the shape light makes on foil.
+  sparkle: c => (
+    <>
+      <line x1={0} y1={5} x2={0} y2={8.4} stroke={CAP} strokeWidth={0.7} />
+      <path d="M0 8.2 C0.5 12.2 1.8 13.8 5.6 14.4 C1.8 15 0.5 16.6 0 20.6 C-0.5 16.6 -1.8 15 -5.6 14.4 C-1.8 13.8 -0.5 12.2 0 8.2 Z" fill={c} />
+      <circle cx={0} cy={14.4} r={0.9} fill="#FFFFFF" opacity={0.7} />
     </>
   ),
   flower: c => (

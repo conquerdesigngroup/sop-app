@@ -23,7 +23,10 @@ export const HOLIDAY_PACKS: HolidayPack[] = [
   { id: 'halloween', name: 'Halloween', scene: 'moon', palette: 'halloween', season: 'halloween' },
   { id: 'thanksgiving', name: 'Thanksgiving', scene: 'harvest', palette: 'thanksgiving', season: 'thanksgiving' },
   { id: 'christmas', name: 'Christmas', scene: 'village', palette: 'christmas_duo', season: 'christmas' },
-  { id: 'newyear', name: "New Year's", scene: 'champagne', palette: 'new_year', season: 'newyear' },
+  { id: 'fireworks', name: "New Year's Fireworks", scene: 'fireworks', palette: 'new_year_eve', season: 'newyear' },
+  // The quieter New Year's: bubbles and confetti. It was the only one until
+  // the fireworks arrived, and was called plain "New Year's"; the id stays.
+  { id: 'newyear', name: "New Year's Gold", scene: 'champagne', palette: 'new_year', season: 'newyear' },
   { id: 'valentines', name: "Valentine's", scene: 'hearts', palette: 'valentines', season: 'valentines' },
   { id: 'recital', name: 'Recital season', scene: 'stage', palette: 'spring', season: 'recital' },
 ];

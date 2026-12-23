@@ -59,7 +59,7 @@ export interface AppPalette {
 /** The small drawings a garland can hang. Drawn in src/components/HolidayGarland.tsx. */
 export type GarlandShape =
   | 'bulb' | 'leaf' | 'oakLeaf' | 'acorn' | 'pumpkin' | 'bat' | 'heart' | 'shamrock'
-  | 'snowflake' | 'star' | 'star6' | 'flower' | 'holly' | 'ornament';
+  | 'snowflake' | 'star' | 'star6' | 'flower' | 'holly' | 'ornament' | 'burst' | 'sparkle';
 
 export interface GarlandItem {
   shape: GarlandShape;
@@ -102,6 +102,16 @@ export const APP_PALETTES: AppPalette[] = [
   {
     id: 'new_year', name: 'New Year Gold', blurb: 'Old gold, with gold and silver stars.', accent: '#A16207', hover: '#C98A1C', dark: '#7F4D05',
     garland: g(['star', '#E0A526'], ['star', '#9CA3AF'], ['star', '#F5C542'], ['star', '#C0C4CC']),
+  },
+  {
+    // Gold where you press, midnight where you are: the two colours of the
+    // night itself. The garland is a row of foil starbursts and sparkles.
+    id: 'new_year_eve', name: "New Year's Eve", blurb: 'Gold buttons, midnight-blue tabs, foil starbursts and sparkles.',
+    accent: '#A16207', hover: '#C98A1C', dark: '#7F4D05', accent2: '#3566D6',
+    garland: g(
+      ['burst', '#E0A526'], ['sparkle', '#C0C4CC'], ['burst', '#5B8DEF'], ['star', '#F5C542'],
+      ['sparkle', '#E0A526'], ['burst', '#E2144F'], ['sparkle', '#C0C4CC'], ['burst', '#F5C542'],
+    ),
   },
   {
     id: 'valentines', name: "Valentine's", blurb: 'Rose pink, with a string of hearts.', accent: '#DB2777', hover: '#EC4899', dark: '#B81E63',

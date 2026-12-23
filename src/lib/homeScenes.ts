@@ -8,7 +8,9 @@
  *
  * Rules every scene keeps, because the page in front of it is somebody's work:
  *   - It sits behind glass panels, so it stays quiet. Nothing flashes, nothing
- *     moves faster than a slow drift.
+ *     moves faster than a slow drift. (Midnight Fireworks is the one scene
+ *     that was asked to move: its bursts are small, soft and local, never the
+ *     whole screen, and it runs a gentler show anywhere but the front door.)
  *   - Electric pink is an accent (a flake, a bulb, a ribbon), never a fill.
  *   - It draws on a transparent canvas over the page background, in both
  *     modes. `dark` is passed in; the scene picks its own palette from it.
@@ -19,6 +21,8 @@
  * what is stored in the database, so never rename one that has shipped.
  */
 
+import { createFireworks } from './fireworks';
+
 export type SceneMode = {
   dark: boolean;
   /**
@@ -28,11 +32,23 @@ export type SceneMode = {
   floor?: number;
   /** Pixels at the top covered by the sticky header; hanging things hang below it. */
   ceiling?: number;
+  /**
+   * True on the front door, where the scene IS the page: a logo and two tiles
+   * in front of it and nobody's work. A scene may put on more of a show there
+   * than it does behind Home (Midnight Fireworks does). Most ignore it.
+   */
+  lively?: boolean;
 };
 
 export interface SceneFrame {
   /** Paint one frame. `t` is seconds of scene time, `dt` seconds since the last frame. */
   draw(ctx: CanvasRenderingContext2D, t: number, dt: number, still: boolean): void;
+  /**
+   * Somebody tapped the background at (x, y), in the scene's own pixels. Only
+   * called on the front door and never under reduced motion. Optional: only
+   * Midnight Fireworks answers (it sends a rocket up to the finger).
+   */
+  poke?(x: number, y: number): void;
 }
 
 export type HolidaySeason = 'halloween' | 'thanksgiving' | 'christmas' | 'newyear' | 'valentines' | 'recital';
@@ -1636,6 +1652,22 @@ const midnightGold: HomeSceneDef = {
   },
 };
 
+/**
+ * Midnight Fireworks: rockets over a harbour skyline, their light on the
+ * water, and the year written in gold. The engine is in fireworks.ts; this is
+ * only its entry in the list. It asks for 60 frames a second because sparks
+ * that move this fast stutter at 30, and halves that itself wherever it is
+ * not the front door.
+ */
+const midnightFireworks: HomeSceneDef = {
+  id: 'fireworks',
+  name: 'Midnight Fireworks',
+  blurb: 'Fireworks over a harbor skyline, with their light on the water. On the front door they write the new year in gold, and a tap on the sky sends one up.',
+  season: 'newyear',
+  fps: 60,
+  create: (w, h, mode) => createFireworks(w, h, mode, rand),
+};
+
 const heartPath = (ctx: CanvasRenderingContext2D, s: number) => {
   ctx.beginPath();
   ctx.moveTo(0, s * 0.35);
@@ -1823,6 +1855,7 @@ export const HOME_SCENES: HomeSceneDef[] = [
   harvestField,
   autumnBoughs,
   halloweenNight,
+  midnightFireworks,
   midnightGold,
   floatingHearts,
   stageLights,
