@@ -211,6 +211,21 @@ const ClientAccountsPage: React.FC = () => {
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
 
+  // ------------------------------------------- create a family login
+  //
+  // Super admins only (the function refuses anyone else). For the family the
+  // self-serve sign-up cannot reach — the code never arrives, or they are
+  // standing at the front desk — the super admin makes the login and tells
+  // them the password, and they sign in at once. Roster emails only: the
+  // function refuses an address that is not on an active roster row. Opened blank from the
+  // header, or from a "Not signed up" roster row with its address filled in.
+  const [showCreate, setShowCreate] = useState(false);
+  const [createForm, setCreateForm] = useState({ email: '', firstName: '', lastName: '', password: '' });
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState('');
+  // A second tap can land before the re-render that disables the button.
+  const createBusyRef = useRef(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 
@@ -394,6 +409,49 @@ const ClientAccountsPage: React.FC = () => {
     }
   };
 
+  const openCreate = (row?: ClientRow) => {
+    const guardian = (row?.guardian_name ?? '').trim();
+    setCreateForm({
+      email: row?.email ?? '',
+      // The roster's guardian column is usually a bare surname. Offered as the
+      // last name when it is one word, left for the super admin otherwise.
+      firstName: '',
+      lastName: guardian && guardian.indexOf(' ') === -1 ? guardian : '',
+      password: '',
+    });
+    setCreateError('');
+    setShowCreate(true);
+  };
+
+  const submitCreate = async () => {
+    if (createBusyRef.current) return;
+    const email = normaliseEmail(createForm.email);
+    if (!isValidEmail(email)) { setCreateError('That is not a valid email address.'); return; }
+    if (createForm.password.length < CLIENT_MIN_PASSWORD) {
+      setCreateError(`Password must be at least ${CLIENT_MIN_PASSWORD} characters`); return;
+    }
+    createBusyRef.current = true;
+    setCreateBusy(true);
+    setCreateError('');
+    try {
+      await callPortalAdmin({
+        action: 'client_create',
+        newEmail: email,
+        firstName: createForm.firstName.trim(),
+        lastName: createForm.lastName.trim(),
+        password: createForm.password,
+      });
+      success(`Login created for ${email}. They can sign in now with that password — tell them in person or by phone, never by email.`);
+      setShowCreate(false);
+      await fetchRows(0, false);
+    } catch (e: any) {
+      setCreateError(e.message || 'Could not create the login');
+    } finally {
+      createBusyRef.current = false;
+      setCreateBusy(false);
+    }
+  };
+
   const submitPassword = async () => {
     if (!passwordTarget?.claimed_by) return;
     if (newPassword.length < CLIENT_MIN_PASSWORD) {
@@ -473,6 +531,9 @@ const ClientAccountsPage: React.FC = () => {
               Import roster
             </Button>
             <Button variant="outline" onClick={openGrant}>Give a dancer a login</Button>
+            {isSuperAdmin && (
+              <Button variant="outline" onClick={() => openCreate()}>Create a family login</Button>
+            )}
           </div>
         }
       />
@@ -761,6 +822,18 @@ const ClientAccountsPage: React.FC = () => {
                         </Button>
                       </>
                     ) : head.status === 'active' ? (
+                      <>
+                      {/* Not for a dancer row: a dancer login is pinned to one
+                          child through its roster row, and Give a dancer a
+                          login is the path built for that. */}
+                      {isSuperAdmin && head.member_type !== 'student' && (
+                        <Button
+                          variant="outline" size="sm" disabled={rowBusy}
+                          onClick={() => openCreate(head)}
+                        >
+                          Create login
+                        </Button>
+                      )}
                       <Button
                         variant="ghost" size="sm" disabled={rowBusy}
                         onClick={async () => {
@@ -782,6 +855,7 @@ const ClientAccountsPage: React.FC = () => {
                       >
                         Remove row
                       </Button>
+                      </>
                     ) : (
                       <Button
                         variant="outline" size="sm" disabled={rowBusy}
@@ -1074,6 +1148,73 @@ const ClientAccountsPage: React.FC = () => {
         </div>
       </Modal>
 
+      {/* ----------------------------------------- create family login modal */}
+      <Modal
+        isOpen={showCreate}
+        onClose={() => !createBusy && setShowCreate(false)}
+        title="Create a family login"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowCreate(false)} disabled={createBusy}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={submitCreate}
+              loading={createBusy}
+              disabled={createBusy || !createForm.email.trim() || createForm.password.length < CLIENT_MIN_PASSWORD}
+            >
+              Create login
+            </Button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <p style={{ ...theme.typography.bodySmall, fontFamily: theme.fonts.primary, color: theme.colors.txt.secondary, margin: 0, overflowWrap: 'anywhere' }}>
+            They can sign in straight away with this email and password — no code,
+            no confirmation email. The email must be one on the Enrollio roster;
+            any other address is refused. Tell them the password in person or by
+            phone, never by email.
+          </p>
+          <Input
+            label="Email"
+            type="email"
+            autoCapitalize="none"
+            autoComplete="off"
+            value={createForm.email}
+            onChange={e => { setCreateForm(f => ({ ...f, email: e.target.value })); setCreateError(''); }}
+            disabled={createBusy}
+          />
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 140px', minWidth: 0 }}>
+              <Input
+                label="First name"
+                value={createForm.firstName}
+                onChange={e => setCreateForm(f => ({ ...f, firstName: e.target.value }))}
+                disabled={createBusy}
+              />
+            </div>
+            <div style={{ flex: '1 1 140px', minWidth: 0 }}>
+              <Input
+                label="Last name"
+                value={createForm.lastName}
+                onChange={e => setCreateForm(f => ({ ...f, lastName: e.target.value }))}
+                disabled={createBusy}
+              />
+            </div>
+          </div>
+          <Input
+            label={`Password (at least ${CLIENT_MIN_PASSWORD} characters)`}
+            type="text"
+            autoComplete="off"
+            value={createForm.password}
+            onChange={e => { setCreateForm(f => ({ ...f, password: e.target.value })); setCreateError(''); }}
+            error={createError || undefined}
+            disabled={createBusy}
+            style={{ fontFamily: theme.fonts.mono }}
+          />
+        </div>
+      </Modal>
+
       {/* --------------------------------------------- set password modal */}
       <Modal
         isOpen={passwordTarget !== null}
@@ -1092,9 +1233,10 @@ const ClientAccountsPage: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <p style={{ ...theme.typography.bodySmall, fontFamily: theme.fonts.primary, color: theme.colors.txt.secondary, margin: 0, overflowWrap: 'anywhere' }}>
             For <strong>{passwordTarget?.account_email ?? passwordTarget?.email}</strong>.
-            At least {CLIENT_MIN_PASSWORD} characters. Prefer the self-serve reset
-            email when their inbox works — this is for the front-desk moments when
-            it doesn’t.
+            At least {CLIENT_MIN_PASSWORD} characters. They can sign in with it straight
+            away, even if they never finished verifying their email. Prefer the
+            self-serve reset email when their inbox works — this is for the
+            front-desk moments when it doesn’t.
           </p>
           <Input
             label="New password"
