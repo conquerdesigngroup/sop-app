@@ -4,7 +4,7 @@ import { theme } from '../../theme';
 import { useToast } from '../../contexts/ToastContext';
 import { useElfScout, isMissingElfColumn } from '../../hooks/useElfScout';
 import { localDayKey, suggestedEnd } from '../../lib/homeScenes';
-import { ELF_RESET_EVENT, elfFoundToday, elfIsOut, elfPageFor, forgetElfFound } from '../../lib/elfScout';
+import { ELF_RESET_EVENT, currentElfVisit, elfIsOut } from '../../lib/elfScout';
 import { burstSparkles } from '../../lib/sparkles';
 import { Button, Input, Toggle } from '../ui';
 
@@ -15,8 +15,8 @@ const ElfStage = lazy(() => import('./ElfStage'));
  * the save for anyone else anyway).
  *
  * Switches the hide-and-seek elf on for staff (and optionally parents) until
- * a date, shows where he is hiding today, and has a live preview of him on a
- * little shelf: tap him there to see the pop without using up today's find.
+ * a date, says where he hides, and has a live preview of him on a
+ * little shelf: tap him there to see the pop without using up this visit's find.
  */
 
 const PREVIEW_H = 170;
@@ -31,7 +31,7 @@ const ElfSettings: React.FC = () => {
   const [onPortal, setOnPortal] = useState(!!setting?.onPortal);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const [foundHere, setFoundHere] = useState(() => elfFoundToday());
+  const [foundHere, setFoundHere] = useState(() => currentElfVisit().found);
 
   useEffect(() => {
     setEnabled(!!setting?.enabled);
@@ -45,8 +45,7 @@ const ElfSettings: React.FC = () => {
   const today = localDayKey();
   const endInPast = !!endsOn && endsOn < today;
   const out = elfIsOut(setting, today);
-  const staffPage = elfPageFor(today, 'staff');
-  const portalPage = elfPageFor(today, 'portal');
+  const where = (portal: boolean) => `the front menu, staff Home${portal ? ' and the parent portal home' : ''}`;
 
   const toggle = (next: boolean) => {
     setEnabled(next);
@@ -61,7 +60,7 @@ const ElfSettings: React.FC = () => {
       await save({ enabled, endsOn: enabled ? endsOn || null : null, onPortal: enabled && onPortal });
       showToast(
         enabled
-          ? `The elf is out. Today he is hiding on ${staffPage.label}${onPortal ? `, and on ${portalPage.label} for parents` : ''}.`
+          ? `The elf is out. He hides on ${where(onPortal)}.`
           : 'The elf has gone back to the North Pole.',
         'success',
       );
@@ -82,9 +81,8 @@ const ElfSettings: React.FC = () => {
   };
 
   const bringBack = () => {
-    forgetElfFound();
-    setFoundHere(false);
     window.dispatchEvent(new Event(ELF_RESET_EVENT));
+    setFoundHere(false);
   };
 
   return (
@@ -92,16 +90,16 @@ const ElfSettings: React.FC = () => {
       <div style={styles.top}>
         <div style={{ minWidth: 0, flex: '1 1 220px' }}>
           <p style={styles.lede}>
-            A little felt elf hides somewhere in the app every day. Whoever spots him taps him: he bursts into
-            sparkles, says <em>&ldquo;You found me, fa la la la la!&rdquo;</em> and is gone until tomorrow, when he
-            has moved somewhere new. He sits on the edge of a card like it&apos;s a shelf.
+            A little felt elf hides on the front menu and on staff Home, and on the parent portal home if you
+            let parents find him too. He sits on the edge of a card like it&apos;s a shelf. Whoever spots him taps
+            him: he bursts into sparkles, says <em>&ldquo;You found me, fa la la la la!&rdquo;</em> and is gone
+            until the app is opened again, when he is back on a different card.
           </p>
           <p style={styles.now} role="status" aria-live="polite">
             {out ? (
               <>
-                Out now{setting?.endsOn && <> until {formatDay(setting.endsOn)}</>}. Today he is hiding on{' '}
-                <strong style={{ color: theme.colors.txt.primary }}>{staffPage.label}</strong>
-                {setting?.onPortal && <>, and on <strong style={{ color: theme.colors.txt.primary }}>{portalPage.label}</strong> for parents</>}.
+                Out now{setting?.endsOn && <> until {formatDay(setting.endsOn)}</>}, hiding on{' '}
+                <strong style={{ color: theme.colors.txt.primary }}>{where(!!setting?.onPortal)}</strong>.
               </>
             ) : (
               <>He is not out. Switch him on and save to start the hide and seek.</>
@@ -109,12 +107,12 @@ const ElfSettings: React.FC = () => {
           </p>
           {out && (
             <div style={styles.actions}>
-              <Button variant="outline" size="sm" onClick={() => navigate(staffPage.path)}>
+              <Button variant="outline" size="sm" onClick={() => navigate('/dashboard')}>
                 Go find him
               </Button>
               {foundHere && (
                 <Button variant="ghost" size="sm" onClick={bringBack}>
-                  Hide him again on this device
+                  Bring him back on this device
                 </Button>
               )}
             </div>
@@ -126,7 +124,7 @@ const ElfSettings: React.FC = () => {
       <div style={styles.row}>
         <div style={{ minWidth: 0 }}>
           <div id="elf-on-label" style={styles.label}>Hide the elf in the app</div>
-          <div style={styles.hint}>Staff find him on pages everyone can open: Home, My Tasks, Calendar, SOPs, Shift reports and My account.</div>
+          <div style={styles.hint}>Everyone sees him on the front menu, and staff also find him on Home. Nowhere else in the app.</div>
         </div>
         <Toggle checked={enabled} onChange={toggle} labelledBy="elf-on-label" />
       </div>
@@ -136,7 +134,7 @@ const ElfSettings: React.FC = () => {
           <div style={styles.row}>
             <div style={{ minWidth: 0 }}>
               <div id="elf-portal-label" style={styles.label}>Parents can find him too</div>
-              <div style={styles.hint}>He also hides on the parent portal: the portal home, a section overview, Classes, Updates or the calendar.</div>
+              <div style={styles.hint}>He also hides on the parent portal home page.</div>
             </div>
             <Toggle checked={onPortal} onChange={setOnPortal} labelledBy="elf-portal-label" />
           </div>

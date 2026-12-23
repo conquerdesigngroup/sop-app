@@ -4,18 +4,17 @@ import { useLocation } from 'react-router-dom';
 import { theme } from '../../theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { useElfScout } from '../../hooks/useElfScout';
-import { isPortalPath } from '../../lib/portal';
 import { localDayKey } from '../../lib/homeScenes';
 import {
   ELF_MESSAGE,
   ELF_RESET_EVENT,
-  ElfAudience,
-  elfFoundToday,
+  VISIT_GAP_MS,
+  currentElfVisit,
   elfIsOut,
-  elfPageFor,
-  elfPageKey,
   elfPerchPlan,
+  elfSpotFor,
   markElfFound,
+  startElfVisit,
 } from '../../lib/elfScout';
 import { burstSparkles } from '../../lib/sparkles';
 
@@ -25,17 +24,18 @@ const ElfStage = lazy(() => import('./ElfStage'));
  * The Christmas elf scout's host. Mounted once for the whole app (App.tsx).
  *
  * Cheap until he is needed: it reads one setting, and only when he is out,
- * today's hiding page is the one on screen, and he has not been found on
- * this device today does it look for a perch and lazy-load the WebGL stage.
+ * you are on one of his three pages (the front menu, staff Home, the parent
+ * portal home) and he has not been found yet this visit does it look for a
+ * perch and lazy-load the WebGL stage.
  *
  * A perch is a visible card-like box in the page (or anything marked
- * data-elf-perch). He sits on its top edge, his legs over the front, and the
- * hiding place is picked from the date so every device agrees. He is drawn in
- * the page (absolute, not fixed), under the sticky header and bottom bar, so
- * he scrolls with his card like a real thing on a real shelf.
+ * data-elf-perch). He sits on its top edge, his legs over the front. He is
+ * drawn in the page (absolute, not fixed), under the sticky header and bottom
+ * bar, so he scrolls with his card like a real thing on a real shelf.
  *
  * Tap him: he pops, bursts into sparkles, says "You found me, fa la la la
- * la!", and stays gone on this device until tomorrow, when he has moved.
+ * la!", and stays gone until the app is reopened, when he is back on a
+ * different card (see "visits" in src/lib/elfScout.ts).
  */
 
 const HEADER_CLEARANCE = 72;
@@ -101,7 +101,7 @@ const ElfScout: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const { setting } = useElfScout(true);
   const [day, setDay] = useState(localDayKey);
-  const [found, setFound] = useState(() => elfFoundToday());
+  const [visit, setVisit] = useState(currentElfVisit);
   const [perch, setPerch] = useState<HTMLElement | null>(null);
   const [place, setPlace] = useState<Placement | null>(null);
   const [edge, setEdge] = useState<number | null>(null);
@@ -111,49 +111,54 @@ const ElfScout: React.FC = () => {
   const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
   const busy = useRef(false);
 
-  const audience: ElfAudience | null = isPortalPath(pathname)
-    ? (pathname === '/' ? null : 'portal')
-    : isAuthenticated ? 'staff' : null;
-  const out = elfIsOut(setting, day) && !!audience && (audience === 'staff' || !!setting?.onPortal);
-  const here = out && !!audience && elfPageKey(pathname, audience) === elfPageFor(day, audience).key;
-  const wanted = here && !found && !failed;
+  const spot = elfIsOut(setting, day)
+    ? elfSpotFor(pathname, { signedIn: isAuthenticated, onPortal: !!setting?.onPortal })
+    : null;
+  const wanted = !!spot && !visit.found && !failed;
 
   const small = typeof window !== 'undefined' && window.innerWidth < 480;
   const H = small ? 124 : 172;
   const W = Math.round(H * 0.62);
 
-  // A new day: he has moved, and he is back for everyone who found him.
+  // Reopening the app (back after a long while in the background) starts a
+  // new visit: he is back, on a different card. Settings' "Bring him back"
+  // does the same on purpose.
   useEffect(() => {
-    const check = () => {
-      const now = localDayKey();
-      setDay(d => (d === now ? d : now));
-      setFound(elfFoundToday(now));
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      setDay(localDayKey());
+      if (hiddenAt && Date.now() - hiddenAt >= VISIT_GAP_MS) setVisit(startElfVisit());
+      hiddenAt = 0;
     };
-    const id = window.setInterval(check, 60_000);
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener(ELF_RESET_EVENT, check);
+    const onReset = () => setVisit(startElfVisit());
+    const id = window.setInterval(() => setDay(localDayKey()), 60_000);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pageshow', onVis);
+    window.addEventListener(ELF_RESET_EVENT, onReset);
     return () => {
       window.clearInterval(id);
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener(ELF_RESET_EVENT, check);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pageshow', onVis);
+      window.removeEventListener(ELF_RESET_EVENT, onReset);
     };
   }, []);
 
-  // Find today's perch once the page has drawn its data; look again while
-  // the page is still filling in.
+  // Find this visit's perch once the page has drawn its data; look again
+  // while the page is still filling in.
   useEffect(() => {
     setPerch(null);
     setPlace(null);
     setPopping(false);
     setGone(false);
-    if (!wanted || !audience) return;
+    if (!wanted || !spot) return;
     let cancelled = false;
     let timer = 0;
     const scan = () => {
       if (cancelled) return;
       const perches = findPerches(H);
       if (perches.length === 0) return;
-      const plan = elfPerchPlan(day, audience, perches.length);
+      const plan = elfPerchPlan(visit.seed, spot, perches.length);
       setPerch(perches[plan.index]);
       mo.disconnect();
     };
@@ -165,7 +170,7 @@ const ElfScout: React.FC = () => {
       scan();
       if (!cancelled) mo.observe(document.body, { childList: true, subtree: true });
     }, 900);
-    const giveUp = window.setTimeout(() => mo.disconnect(), 12_000);
+    const giveUp = window.setTimeout(() => mo.disconnect(), 15_000);
     return () => {
       cancelled = true;
       mo.disconnect();
@@ -173,12 +178,12 @@ const ElfScout: React.FC = () => {
       window.clearTimeout(timer);
       window.clearTimeout(giveUp);
     };
-  }, [wanted, audience, day, pathname, H]);
+  }, [wanted, spot, visit.seed, pathname, H]);
 
   // Keep him on his card as the page reflows.
   useEffect(() => {
-    if (!perch || !audience) return;
-    const plan = elfPerchPlan(day, audience, 1);
+    if (!perch || !spot) return;
+    const plan = elfPerchPlan(visit.seed, spot, 1);
     const measure = () => {
       if (!perch.isConnected) { setPerch(null); return; }
       const r = perch.getBoundingClientRect();
@@ -199,14 +204,14 @@ const ElfScout: React.FC = () => {
       ro?.disconnect();
       window.clearInterval(id);
     };
-  }, [perch, audience, day, W]);
+  }, [perch, spot, visit.seed, W]);
 
   const onFind = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     if (busy.current || !place) return;
     busy.current = true;
     const r = e.currentTarget.getBoundingClientRect();
     burstSparkles(r.left + r.width / 2, r.top + r.height * 0.4);
-    markElfFound(day);
+    markElfFound();
     setPopping(true);
     // Centred over him, but never past either edge of the screen.
     const docW = document.documentElement.clientWidth;
@@ -214,11 +219,11 @@ const ElfScout: React.FC = () => {
     const left = Math.min(Math.max(16 + half, place.left + W / 2), docW - 16 - half);
     setBubble({ left, top: place.top - H * (edge ?? 0.7) });
     window.setTimeout(() => setBubble(null), 4800);
-  }, [place, day, W, H, edge]);
+  }, [place, W, H, edge]);
 
   const onGone = useCallback(() => {
     setGone(true);
-    setFound(true);
+    setVisit(currentElfVisit());
     busy.current = false;
   }, []);
 
@@ -304,7 +309,7 @@ const ElfScout: React.FC = () => {
         >
           {ELF_MESSAGE}
           <span style={{ display: 'block', fontWeight: 500, fontSize: 12, color: theme.colors.txt.tertiary, marginTop: 2 }}>
-            See you tomorrow somewhere new.
+            Open the app again and I'll be hiding somewhere new.
           </span>
         </div>
       )}
