@@ -797,9 +797,11 @@ const Navigation: React.FC = () => {
                   lastName={currentUser?.lastName}
                   avatarPath={currentUser?.avatarPath}
                   size={32}
-                  /* Transparent: the button already paints the brand circle,
-                     and a second one inside it reads as a ring. */
-                  style={{ backgroundColor: 'transparent' }}
+                  /* The avatar paints the accent circle itself. It used to be
+                     transparent here and leave that to the button, but
+                     index.css clears every nav button's background
+                     (!important), so the white initials sat on the bare
+                     header: faint in dark mode, invisible in light. */
                 />
               </button>
             </div>
